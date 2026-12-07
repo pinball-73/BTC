@@ -104,6 +104,36 @@ def test_end_to_end_json():
     assert summary['backtest']['sets']['fng']['enough'] and not summary['backtest']['sets']['news']['enough']
     print('ok end_to_end p_up=', round(pr_['p_up'], 3))
 
+def test_gdelt_backoff():
+    import urllib.error, io
+    calls = {'n': 0}; sleeps = []
+    collect._sleep = lambda x: sleeps.append(x)
+    class R:
+        def __init__(s, b): s.b = b
+        def read(s): return s.b
+        def __enter__(s): return s
+        def __exit__(s, *a): return False
+    def fake(req, timeout=0):
+        calls['n'] += 1
+        if calls['n'] <= 2: raise urllib.error.HTTPError('u', 429, 'Too Many', {}, io.BytesIO(b''))
+        return R(b'{"timeline":[]}')
+    orig = collect.urllib.request.urlopen; collect.urllib.request.urlopen = fake
+    try:
+        collect._G.update({'last': 0.0, 'fails': 0, 'down': False, 'start': None})
+        assert collect.gdelt_json('http://x') == {'timeline': []} and calls['n'] == 3 and max(sleeps) >= 25
+        calls['n'] = -100                                  # 계속 429
+        collect._G.update({'last': 0.0, 'fails': 0, 'down': False, 'start': None})
+        for _ in range(2):
+            try: collect.gdelt_json('http://x')
+            except RuntimeError: pass
+        assert collect._G['down'] is True                   # 연속 실패 → 이번 실행에선 포기
+        try: collect.gdelt_json('http://x'); assert False
+        except RuntimeError as e: assert '건너뜀' in str(e)
+    finally:
+        collect.urllib.request.urlopen = orig; collect._sleep = __import__('time').sleep
+        collect._G.update({'last': 0.0, 'fails': 0, 'down': False, 'start': None})
+    print('ok gdelt_backoff')
+
 if __name__ == '__main__':
     for n, f in list(globals().items()):
         if n.startswith('test_'): f()
