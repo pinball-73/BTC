@@ -36,6 +36,41 @@ def http_get(url, timeout=30, retries=3, pause=3):
 
 def http_json(url, **kw): return json.loads(http_get(url, **kw).decode('utf-8', 'replace'))
 
+# ---------------------------------------------------------------- GDELT 전용 클라이언트
+# GDELT는 요청 간격(대략 5초)을 요구하고, 공유 IP(GitHub Actions)에선 429가 자주 나요.
+# → 호출 사이 간격 확보, 429면 길게 기다렸다 재시도, 연속 실패하면 이번 실행에서는 GDELT를 포기(나머지 소스는 계속).
+import urllib.error
+_G = {'last': 0.0, 'fails': 0, 'down': False, 'start': None}
+G_GAP, G_BUDGET, G_MAX_FAILS = 7.0, 9 * 60, 2
+_sleep = time.sleep   # 테스트에서 교체 가능
+
+def gdelt_json(url, timeout=60, waits=(25, 60, 90)):
+    if _G['start'] is None: _G['start'] = time.time()
+    if _G['down'] or time.time() - _G['start'] > G_BUDGET:
+        _G['down'] = True; raise RuntimeError('GDELT 건너뜀(이번 실행 한도/연속 실패)')
+    last = None
+    for attempt in range(len(waits) + 1):
+        gap = G_GAP - (time.time() - _G['last'])
+        if gap > 0: _sleep(gap)
+        _G['last'] = time.time()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                body = r.read().decode('utf-8', 'replace')
+            j = json.loads(body)                      # 제한/오류 시 GDELT는 JSON이 아닌 문장을 줄 때가 있어요
+            _G['fails'] = 0
+            return j
+        except urllib.error.HTTPError as e:
+            last = e
+            ra = e.headers.get('Retry-After') if e.headers else None
+            wait = int(ra) if (ra and ra.isdigit()) else (waits[attempt] if attempt < len(waits) else 0)
+        except Exception as e:
+            last = e; wait = waits[attempt] if attempt < len(waits) else 0
+        if attempt < len(waits):
+            log('GDELT 재시도', attempt + 1, last, f'{wait}s 대기'); _sleep(min(wait, 120))
+    _G['fails'] += 1
+    if _G['fails'] >= G_MAX_FAILS: _G['down'] = True
+    raise RuntimeError(f'GDELT 실패: {last}')
+
 # ---------------------------------------------------------------- CSV/JSONL 아카이브
 def read_csv(name):
     p = os.path.join(DATA, name)
@@ -131,7 +166,7 @@ def update_news(keep_days=400):
         except Exception as e: log('rss 실패', src, e)
     try:
         q = urllib.parse.urlencode({'query': '(bitcoin OR btc) sourcelang:english', 'mode': 'artlist', 'maxrecords': 250, 'timespan': '7d', 'sort': 'datedesc', 'format': 'json'})
-        got = parse_gdelt_articles(http_json(f'{GDELT}?{q}'))
+        got = parse_gdelt_articles(gdelt_json(f'{GDELT}?{q}'))
         for r in got: items.setdefault(r['url'], r)
         log('gdelt artlist', len(got))
     except Exception as e: log('gdelt artlist 실패', e)
@@ -153,22 +188,27 @@ def parse_timeline(j):
 
 def gdelt_timeline(query, mode):
     q = urllib.parse.urlencode({'query': query, 'mode': mode, 'timespan': '3months', 'format': 'json'})
-    return parse_timeline(http_json(f'{GDELT}?{q}', timeout=60))
+    return parse_timeline(gdelt_json(f'{GDELT}?{q}'))
 
-def update_gdelt_series():
-    """전체 비트코인 톤 + 분류별 뉴스량/톤. 3개월치를 받아 기존 아카이브에 덮어쓰며 누적."""
+def update_gdelt_series(force=False):
+    """전체 비트코인 톤 + 분류별 뉴스량/톤. 3개월치를 받아 기존 아카이브에 덮어쓰며 누적.
+    이미 어제까지 채워져 있으면(하루 한 번이면 충분) 건너뛰어서 GDELT 호출을 아껴요."""
     tone = {r['date']: float(r['value']) for r in read_csv('tone.csv')}
     cat = {(r['date'], r['cat']): (float(r['vol']), r['tone']) for r in read_csv('catvol.csv')}
     today = datetime.now(timezone.utc).date().isoformat()
-    try:
-        for d, v in gdelt_timeline('(bitcoin OR btc) sourcelang:english', 'timelinetone').items():
-            if d < today: tone[d] = v
-        log('gdelt tone', len(tone))
-    except Exception as e: log('gdelt tone 실패', e)
-    for name, q in CATS.items():
-        time.sleep(6)
+    yday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    def fresh_cat(name): return any(k == (yday, name) for k in cat)
+    if force or yday not in tone:
         try:
-            vol = gdelt_timeline(q, 'timelinevolraw'); time.sleep(6)
+            for d, v in gdelt_timeline('(bitcoin OR btc) sourcelang:english', 'timelinetone').items():
+                if d < today: tone[d] = v
+            log('gdelt tone', len(tone))
+        except Exception as e: log('gdelt tone 실패', e)
+    else: log('gdelt tone 최신 → 건너뜀')
+    for name, q in CATS.items():
+        if not force and fresh_cat(name): log('gdelt cat 최신 → 건너뜀', name); continue
+        try:
+            vol = gdelt_timeline(q, 'timelinevolraw')
             tn = gdelt_timeline(q, 'timelinetone')
             for d, v in vol.items():
                 if d < today: cat[(d, name)] = (v, '' if d not in tn else tn[d])
