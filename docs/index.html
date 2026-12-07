@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>BTC 주간 시그널</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--tx:#1c1b19;--mut:#6c6860;--line:#e4dfd4;--acc:#e07b00;--up:#12805c;--dn:#c23b3b;--warn:#a86a00;--warnbg:#fff3d9}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14130f;--card:#1e1c17;--tx:#f0ece3;--mut:#9c978b;--line:#34312a;--acc:#f7a53b;--up:#3fc79a;--dn:#ef7a7a;--warn:#f0b24a;--warnbg:#3a2e12}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;padding:0 max(16px,env(safe-area-inset-right)) 40px max(16px,env(safe-area-inset-left))}
+.wrap{max-width:980px;margin:0 auto}h1{font-size:22px;margin:22px 0 2px}h2{font-size:16px;margin:0 0 10px}.sub{color:var(--mut);font-size:13px;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+.grid{display:grid;gap:14px;grid-template-columns:1fr 1fr}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.px{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.5px}.px small{font-size:13px;color:var(--mut);font-weight:400;margin-left:6px}
+.mut{color:var(--mut)}.up{color:var(--up)}.dn{color:var(--dn)}.mono{font-variant-numeric:tabular-nums}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--line)}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:10px 12px;font-size:13px;margin:10px 0}
+.gauge{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--dn),var(--line) 50%,var(--up));position:relative;margin:14px 0 4px}.gauge i{position:absolute;top:-4px;width:4px;height:22px;background:var(--tx);border-radius:2px;transform:translateX(-2px)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600}
+.tw{overflow-x:auto}ul.n{list-style:none;margin:0;padding:0}ul.n li{padding:8px 0;border-bottom:1px solid var(--line)}ul.n a{color:var(--tx);text-decoration:none}ul.n a:hover{text-decoration:underline}
+.meta{font-size:12px;color:var(--mut)}.tag{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--line);margin-right:4px}
+svg{width:100%;height:auto;display:block}.foot{font-size:12px;color:var(--mut)}.foot a{color:var(--mut)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}.sp{flex:1}
+</style>
+</head>
+<body><div class="wrap">
+<h1>₿ BTC 주간 시그널</h1>
+<p class="sub">시세 · 호재/악재 뉴스 · 1주 전망. 투자 권유가 아닌 개인 연구용 참고 자료예요.</p>
+
+<div class="card" id="live">
+  <div class="row"><div><div class="px" id="usd">–<small>USD</small></div><div class="mut" id="chg"></div></div>
+  <div class="sp"></div><div style="text-align:right"><div class="px" style="font-size:24px" id="krw">–<small>KRW (업비트)</small></div><div class="meta" id="liveSrc">불러오는 중…</div></div></div>
+</div>
+
+<div id="empty" class="warn" hidden>아직 분석 데이터가 없어요. GitHub의 Actions 탭에서 <b>update</b> 워크플로를 한 번 실행해 주세요.</div>
+
+<div class="grid">
+  <div class="card" id="pred"><h2>1주 전망 <span class="meta" id="asof"></span></h2><div id="predBody" class="mut">…</div></div>
+  <div class="card"><h2>최근 150일 시세</h2><div id="chart"></div><div class="meta" id="chartNote"></div></div>
+</div>
+
+<div class="card"><h2>이 모델, 믿어도 될까? (과거 검증)</h2>
+  <div id="bt" class="mut">…</div></div>
+
+<div class="card"><h2>최근 7일 뉴스 <span class="meta" id="newsMeta"></span></h2>
+  <div class="grid"><div><h2 class="up" style="font-size:14px">호재 후보</h2><ul class="n" id="bulls"></ul></div>
+  <div><h2 class="dn" style="font-size:14px">악재 후보</h2><ul class="n" id="bears"></ul></div></div>
+  <div class="foot" style="margin-top:8px">제목의 키워드로 점수를 매긴 거라 문맥을 못 읽어요. 같은 말이라도 호재일지 악재일지는 틀릴 수 있어요.</div></div>
+
+<div class="card"><h2>호재·악재 사례 패턴 <span class="meta">(뉴스가 급증한 날 이후 수익률)</span></h2>
+  <div class="tw" id="events" class="mut">…</div>
+  <div class="foot" id="evNote"></div></div>
+
+<div class="card foot">
+  <p><b>데이터 출처</b> 시세: <a href="https://docs.cdp.coinbase.com/exchange/reference/exchangerestapi_getproductcandles" target="_blank" rel="noopener">Coinbase Exchange</a> ·
+  업비트 시세: 업비트 공개 API ·
+  뉴스: CoinDesk, Cointelegraph, Decrypt, Bitcoin Magazine RSS, <a href="https://www.gdeltproject.org" target="_blank" rel="noopener">GDELT</a> ·
+  심리지수: <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">Crypto Fear &amp; Greed Index (alternative.me)</a></p>
+  <p>이 페이지의 예측은 과거 패턴을 통계로 요약한 것이며 수익을 보장하지 않아요. 투자 판단과 손실은 본인 책임이에요. 데이터 갱신: <span id="gen">–</span></p>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>/^https?:\/\//i.test(u)?u:'#';
+const pct=(x,d=1)=>x==null?'–':(x>=0?'+':'')+(x*100).toFixed(d)+'%';
+const cls=x=>x>0?'up':x<0?'dn':'';
+const usd=x=>x==null?'–':'$'+Math.round(x).toLocaleString('en-US');
+const CAT_KO={mom:'가격 흐름만',fng:'가격 + 공포탐욕지수',news:'가격 + 공포탐욕 + 뉴스 톤'};
+const FEAT_KO={r7:'최근 7일 수익률',r30:'30일 수익률',r90:'90일 수익률',vol30:'30일 변동성',dd90:'90일 고점 대비',fng:'공포탐욕지수',dfng7:'공포탐욕 7일 변화',tone7:'뉴스 톤(7일)'};
+async function J(n){try{const r=await fetch('data/'+n+'?t='+Date.now());if(!r.ok)throw 0;return await r.json()}catch(e){return null}}
+
+/* ---------- 실시간 시세 (브라우저에서 직접) ---------- */
+let lastUsd=null,lastClose=null;
+async function tick(){
+  let src='';
+  try{const r=await fetch('https://api.exchange.coinbase.com/products/BTC-USD/ticker');const j=await r.json();lastUsd=parseFloat(j.price);src='Coinbase'}
+  catch(e){try{const r=await fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot');const j=await r.json();lastUsd=parseFloat(j.data.amount);src='Coinbase'}catch(e2){}}
+  if(lastUsd){$('usd').firstChild.nodeValue=usd(lastUsd);
+    if(lastClose){const c=lastUsd/lastClose-1;$('chg').innerHTML='어제 종가('+usd(lastClose)+') 대비 <span class="'+cls(c)+'">'+pct(c,2)+'</span>'}}
+  let k='';
+  try{const r=await fetch('https://api.upbit.com/v1/ticker?markets=KRW-BTC');const j=await r.json();k=j[0].trade_price;$('krw').firstChild.nodeValue=Math.round(k).toLocaleString('ko-KR')+'원'}catch(e){$('krw').firstChild.nodeValue='–'}
+  $('liveSrc').textContent=lastUsd?('실시간 · '+src+(k?' · 업비트':'')+' · '+new Date().toLocaleTimeString('ko-KR')):'실시간 시세를 못 불러왔어요(네트워크 또는 서버 제한). 아래는 마지막 분석 시점 기준이에요.';
+}
+tick();setInterval(tick,15000);
+
+/* ---------- 차트 ---------- */
+function chart(prices,pred){
+  const W=520,Hh=210,pl=8,pr=70,pt=10,pb=18;const xs=prices.map(p=>p[1]);
+  let lo=Math.min(...xs),hi=Math.max(...xs);
+  if(pred){lo=Math.min(lo,pred.price_range.lo);hi=Math.max(hi,pred.price_range.hi)}
+  const n=prices.length,X=i=>pl+(W-pl-pr)*i/(n-1+7),Y=v=>pt+(Hh-pt-pb)*(1-(v-lo)/(hi-lo||1));
+  const d=prices.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' ');
+  let s='<svg viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="최근 150일 시세 차트"><path d="'+d+'" fill="none" stroke="var(--acc)" stroke-width="2"/>';
+  const last=prices[n-1][1];
+  if(pred){const x0=X(n-1),x1=X(n-1+7);
+    s+='<polygon points="'+x0+','+Y(last)+' '+x1+','+Y(pred.price_range.hi)+' '+x1+','+Y(pred.price_range.lo)+'" fill="var(--acc)" opacity=".18"/>';
+    s+='<line x1="'+x0+'" y1="'+Y(last)+'" x2="'+x1+'" y2="'+Y(last*(1+pred.range.mid))+'" stroke="var(--acc)" stroke-dasharray="4 3"/>';
+    s+='<text x="'+(x1+4)+'" y="'+(Y(pred.price_range.hi)+4)+'" font-size="11" fill="var(--up)">'+usd(pred.price_range.hi)+'</text><text x="'+(x1+4)+'" y="'+(Y(pred.price_range.lo)+4)+'" font-size="11" fill="var(--dn)">'+usd(pred.price_range.lo)+'</text>'}
+  s+='<text x="'+pl+'" y="'+(Hh-4)+'" font-size="11" fill="var(--mut)">'+prices[0][0]+'</text><text x="'+(X(n-1)-34)+'" y="'+(Hh-4)+'" font-size="11" fill="var(--mut)">'+prices[n-1][0]+'</text>';
+  $('chart').innerHTML=s+'</svg>';$('chartNote').textContent='음영: 앞으로 7일의 80% 가격 범위(최근 변동성 기준 추정)';
+}
+
+/* ---------- 예측 · 검증 ---------- */
+function renderPred(S){
+  const P=S.prediction;if(!P){$('predBody').textContent='데이터가 부족해서 예측을 만들지 못했어요.';return}
+  const main=S.backtest.sets[S.backtest.main]||{};
+  const p=P.p_up,lean=p>=.55?'상승 쪽이 조금 우세':p<=.45?'하락 쪽이 조금 우세':'뚜렷한 방향 없음';
+  const ok=!!main.skill;
+  $('asof').textContent='기준 종가 '+P.asof+' (UTC)';
+  let h='<div class="px mono">'+(p*100).toFixed(0)+'%<small>7일 뒤 지금보다 높을 확률</small></div>'+
+   '<div class="gauge"><i style="left:'+(p*100)+'%"></i></div><div class="row meta"><span>하락</span><span class="sp"></span><span>상승</span></div>'+
+   '<p style="margin:10px 0 4px"><b>'+lean+'</b> <span class="badge">'+(ok?'과거 검증 통과':'검증 미통과')+'</span></p>'+
+   '<div class="mono">80% 가격 범위: <b>'+usd(P.price_range.lo)+'</b> ~ <b>'+usd(P.price_range.hi)+'</b><br><span class="meta">중앙값 '+usd(P.asof_close*(1+P.range.mid))+' ('+pct(P.range.mid)+') · 기준 변동폭 ±'+(P.vol_week*100).toFixed(1)+'%/주</span></div>';
+  if(!ok)h+='<div class="warn">과거 데이터로 검증했을 때 이 모델이 "항상 같은 쪽만 찍는 단순 기준"보다 낫다는 통계적 증거가 없어요. 확률은 거의 50%에 가깝게 읽고, 방향 예측보다 <b>가격 범위(변동 폭)</b>를 참고하세요.</div>';
+  h+='<details><summary class="meta">이번 예측에 영향을 준 요인</summary><table><tr><th>요인</th><th>현재 값</th><th>영향</th></tr>'+
+   P.contrib.map(c=>'<tr><td>'+esc(FEAT_KO[c.name]||c.name)+'</td><td class="mono">'+(c.name==='fng'?(c.value*100).toFixed(0):pct(c.value))+'</td><td class="mono '+cls(c.effect)+'">'+(c.effect>=0?'▲ ':'▼ ')+Math.abs(c.effect).toFixed(2)+'</td></tr>').join('')+'</table></details>';
+  $('predBody').innerHTML=h;
+}
+function renderBT(S){
+  const sets=S.backtest.sets,names=['mom','fng','news'];let rows='';
+  for(const k of names){const s=sets[k];
+    if(!s||!s.enough){rows+='<tr><td>'+CAT_KO[k]+'</td><td colspan="5" class="meta">데이터 부족(사용 가능 '+(s?s.usable_rows:0)+'일). 매일 쌓이면 자동으로 평가돼요.</td></tr>';continue}
+    rows+='<tr><td>'+CAT_KO[k]+(k===S.backtest.main?' ★':'')+'</td><td class="mono">'+(s.acc_model*100).toFixed(1)+'%</td><td class="mono">'+(s.acc_base*100).toFixed(1)+'%</td><td class="mono">'+(s.acc_mom*100).toFixed(1)+'%</td><td class="mono">'+s.brier_model.toFixed(3)+' / '+s.brier_base.toFixed(3)+'</td><td class="mono">'+(s.p_value<.001?'<0.001':s.p_value.toFixed(2))+'</td></tr>'}
+  const m=sets[S.backtest.main]||{};
+  let cal='';
+  if(m.calibration)cal='<h2 style="margin-top:16px;font-size:14px">확률이 맞았나? (예측 확률 구간별 실제 상승 비율)</h2><div class="tw"><table><tr><th>예측 확률</th><th>횟수</th><th>평균 예측</th><th>실제 상승</th></tr>'+
+    m.calibration.filter(c=>c.n).map(c=>'<tr><td>'+Math.round(c.lo*100)+'~'+Math.round(c.hi*100)+'%</td><td class="mono">'+c.n+'</td><td class="mono">'+(c.pred*100).toFixed(0)+'%</td><td class="mono">'+(c.real*100).toFixed(0)+'%</td></tr>').join('')+'</table></div>';
+  $('bt').innerHTML='<p class="mut" style="margin-top:0">과거 각 날짜에 "그날까지의 데이터만" 써서 7일 뒤 상승 여부를 맞혀 본 결과예요'+(m.enough?' ('+m.from+' ~ '+m.to+', '+m.n+'일)':'')+'. 일별 표본은 서로 겹쳐서, 7일 간격 표본으로 따로 유의성을 계산했어요.</p>'+
+   '<div class="tw"><table><tr><th>모델</th><th>정확도</th><th>단순 기준</th><th>모멘텀</th><th>Brier(낮을수록 좋음) 모델/기준</th><th>유의확률</th></tr>'+rows+'</table></div>'+
+   '<p class="meta">단순 기준 = 학습 기간에 더 많았던 쪽만 계속 찍기. 유의확률이 0.1보다 크면 "우연과 구분하기 어렵다"는 뜻이에요. ★ = 위 예측에 쓴 모델.</p>'+cal;
+}
+
+/* ---------- 뉴스 · 사례 ---------- */
+function li(x){return '<li><a href="'+esc(safeUrl(x.url))+'" target="_blank" rel="noopener noreferrer">'+esc(x.title)+'</a><div class="meta">'+esc(x.source)+' · '+esc(x.ts.slice(5,10))+' · 점수 '+(x.score>0?'+':'')+x.score+' '+(x.cats||[]).map(c=>'<span class="tag">'+esc(c)+'</span>').join('')+'</div></li>'}
+function renderNews(N){
+  if(!N){return}
+  $('bulls').innerHTML=N.bulls.map(li).join('')||'<li class="meta">없음</li>';$('bears').innerHTML=N.bears.map(li).join('')||'<li class="meta">없음</li>';
+  const ix=N.index==null?'–':(N.index>=0?'+':'')+N.index.toFixed(2),pv=N.index_prev==null?'–':(N.index_prev>=0?'+':'')+N.index_prev.toFixed(2);
+  $('newsMeta').textContent='기사 '+N.n_week+'건 · 호재 '+N.bull+' / 악재 '+N.bear+' · 심리지수 '+ix+' (직전 주 '+pv+')';
+}
+function renderEvents(E,S){
+  if(!E||!E.rows.length){$('events').textContent='아직 사례가 없어요. 뉴스 데이터가 쌓이면 표시돼요.';return}
+  const rows=E.rows.filter(r=>r.n>0).sort((a,b)=>b.n-a.n);
+  $('events').innerHTML='<table><tr><th>분류</th><th>구분</th><th>사례 수</th><th>1일 후</th><th>3일 후</th><th>7일 후</th><th>7일 승률</th></tr>'+rows.map(r=>{
+    const small=r.n<5;return '<tr style="'+(small?'opacity:.55':'')+'"><td>'+esc(r.cat)+'</td><td>'+(r.dir==='bull'?'<span class="up">호재</span>':'<span class="dn">악재</span>')+'</td><td class="mono">'+r.n+(small?' (표본 적음)':'')+'</td><td class="mono '+cls(r.m1)+'">'+pct(r.m1)+'</td><td class="mono '+cls(r.m3)+'">'+pct(r.m3)+'</td><td class="mono '+cls(r.m7)+'">'+pct(r.m7)+'</td><td class="mono">'+(r.w7==null?'–':(r.w7*100).toFixed(0)+'%')+'</td></tr>'}).join('')+'</table>';
+  $('evNote').textContent='이벤트 = 해당 분류의 뉴스량이 직전 30일 평균보다 1.5표준편차 이상 늘어난 날. 호재/악재는 그날 기사 톤이 평소보다 높은지 낮은지로 나눴어요. 전체 평균 7일 수익률은 '+pct(E.base.m7)+'. GDELT는 최근 3개월만 제공해서 사례가 적고, 이 사이트가 매일 쌓아 가며 늘어나요. 사례 수가 5 미만이면 우연과 구분되지 않아요.';
+}
+
+(async()=>{
+  const [S,N,E,Hh]=await Promise.all([J('summary.json'),J('news.json'),J('events.json'),J('history.json')]);
+  if(!S||!S.prediction&&!S.close){$('empty').hidden=false;return}
+  lastClose=S.close;$('gen').textContent=new Date(S.generated).toLocaleString('ko-KR');
+  renderPred(S);renderBT(S);renderNews(N);renderEvents(E,S);
+  if(Hh&&Hh.prices.length>20)chart(Hh.prices,S.prediction);
+})();
+</script>
+</body></html>
