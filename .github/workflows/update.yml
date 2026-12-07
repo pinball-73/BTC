@@ -1,0 +1,42 @@
+name: update
+
+on:
+  schedule:
+    - cron: "10 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 테스트
+        run: python tests/test_all.py
+
+      - name: 수집 + 분석
+        run: python scripts/run.py
+
+      - name: 결과 저장(변경이 있을 때만)
+        run: |
+          git config user.name  "btc-weekly-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data docs/data
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+          else
+            git commit -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
+            git push
+          fi
