@@ -40,8 +40,9 @@ def http_json(url, **kw): return json.loads(http_get(url, **kw).decode('utf-8', 
 # GDELT는 요청 간격(대략 5초)을 요구하고, 공유 IP(GitHub Actions)에선 429가 자주 나요.
 # → 호출 사이 간격 확보, 429면 길게 기다렸다 재시도, 연속 실패하면 이번 실행에서는 GDELT를 포기(나머지 소스는 계속).
 import urllib.error
-_G = {'last': 0.0, 'fails': 0, 'down': False, 'start': None}
+_G = {'head': '', 'last': 0.0, 'fails': 0, 'down': False, 'start': None}
 G_GAP, G_BUDGET, G_MAX_FAILS = 7.0, 9 * 60, 2
+MAX_CATS = 1
 _sleep = time.sleep   # 테스트에서 교체 가능
 
 def gdelt_json(url, timeout=60, waits=(25, 60, 90)):
@@ -56,6 +57,7 @@ def gdelt_json(url, timeout=60, waits=(25, 60, 90)):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
                 body = r.read().decode('utf-8', 'replace')
+            _G['head'] = body[:300]
             j = json.loads(body)                      # 제한/오류 시 GDELT는 JSON이 아닌 문장을 줄 때가 있어요
             _G['fails'] = 0
             return j
@@ -176,19 +178,28 @@ def update_news(keep_days=400):
     return rows
 
 def parse_timeline(j):
-    """GDELT timeline JSON → {YYYY-MM-DD: value}. 구조: {"timeline":[{"series":..,"data":[{"date":"20261001T000000Z","value":..}]}]}"""
+    """GDELT timeline JSON → {YYYY-MM-DD: value}. 시리즈가 여러 개여도 첫 번째 비어있지 않은 것을 쓰고,
+    날짜는 20261001T000000Z / 2026-10-01 / 20261001 모두 받아요."""
     out = {}
-    try: data = j['timeline'][0]['data']
-    except Exception: return out
-    for p in data:
-        d = str(p.get('date', ''))[:8]
-        if len(d) == 8 and p.get('value') is not None:
-            out[f'{d[:4]}-{d[4:6]}-{d[6:]}'] = float(p['value'])
+    tl = j.get('timeline') if isinstance(j, dict) else None
+    if not isinstance(tl, list): return out
+    for ser in tl:
+        data = ser.get('data') if isinstance(ser, dict) else None
+        if not data: continue
+        for p in data:
+            d = str(p.get('date', '')).replace('-', '')[:8]
+            v = p.get('value')
+            if len(d) == 8 and d.isdigit() and v is not None:
+                try: out[f'{d[:4]}-{d[4:6]}-{d[6:]}'] = float(v)
+                except (TypeError, ValueError): pass
+        if out: break
     return out
 
 def gdelt_timeline(query, mode):
     q = urllib.parse.urlencode({'query': query, 'mode': mode, 'timespan': '3months', 'format': 'json'})
-    return parse_timeline(gdelt_json(f'{GDELT}?{q}'))
+    res = parse_timeline(gdelt_json(f'{GDELT}?{q}'))
+    if not res: log('GDELT 빈 타임라인', mode, '응답 앞부분:', repr(_G.get('head', ''))[:300])
+    return res
 
 def update_gdelt_series(force=False):
     """전체 비트코인 톤 + 분류별 뉴스량/톤. 3개월치를 받아 기존 아카이브에 덮어쓰며 누적.
@@ -205,11 +216,17 @@ def update_gdelt_series(force=False):
             log('gdelt tone', len(tone))
         except Exception as e: log('gdelt tone 실패', e)
     else: log('gdelt tone 최신 → 건너뜀')
-    for name, q in CATS.items():
-        if not force and fresh_cat(name): log('gdelt cat 최신 → 건너뜀', name); continue
+    # 429를 줄이려고 한 번에 가장 오래된 분류 MAX_CATS개만 갱신(여러 번 돌면 전부 채워짐)
+    def newest(name): return max([k[0] for k in cat if k[1] == name] or [''])
+    todo = [n for n in sorted(CATS, key=newest) if force or not fresh_cat(n)]
+    for n in CATS:
+        if n not in todo: log('gdelt cat 최신 → 건너뜀', n)
+    for name in todo[:(len(CATS) if force else MAX_CATS)]:
+        q = CATS[name]
         try:
             vol = gdelt_timeline(q, 'timelinevolraw')
-            tn = gdelt_timeline(q, 'timelinetone')
+            try: tn = gdelt_timeline(q, 'timelinetone')
+            except Exception as e: tn = {}; log('gdelt cat 톤 실패', name, e)
             for d, v in vol.items():
                 if d < today: cat[(d, name)] = (v, '' if d not in tn else tn[d])
             log('gdelt cat', name, len(vol))
