@@ -195,11 +195,14 @@ def parse_timeline(j):
         if out: break
     return out
 
+SPANS = ('3months', '90d', '12w')   # 빈 응답({})이면 다음 표기로 한 번씩 더 시도
 def gdelt_timeline(query, mode):
-    q = urllib.parse.urlencode({'query': query, 'mode': mode, 'timespan': '3months', 'format': 'json'})
-    res = parse_timeline(gdelt_json(f'{GDELT}?{q}'))
-    if not res: log('GDELT 빈 타임라인', mode, '응답 앞부분:', repr(_G.get('head', ''))[:300])
-    return res
+    for span in SPANS:
+        q = urllib.parse.urlencode({'query': query, 'mode': mode, 'timespan': span, 'format': 'json'})
+        res = parse_timeline(gdelt_json(f'{GDELT}?{q}'))
+        if res: return res
+        log('GDELT 빈 타임라인', mode, span, '응답 앞부분:', repr(_G.get('head', ''))[:200])
+    return {}
 
 def update_gdelt_series(force=False):
     """전체 비트코인 톤 + 분류별 뉴스량/톤. 3개월치를 받아 기존 아카이브에 덮어쓰며 누적.
