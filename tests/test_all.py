@@ -134,6 +134,22 @@ def test_gdelt_backoff():
         collect._G.update({'last': 0.0, 'fails': 0, 'down': False, 'start': None})
     print('ok gdelt_backoff')
 
+def test_replay_no_leakage():
+    import random, math, datetime
+    random.seed(5); c = 2e4; pr = []; d0 = datetime.date(2025, 10, 1)
+    for i in range(400):
+        c *= math.exp(random.gauss(0, .03)); pr.append(((d0 + datetime.timedelta(i)).isoformat(), c))
+    fng = {a: 50 + 20 * math.sin(i / 9) for i, (a, _) in enumerate(pr)}
+    names = model.FEATURE_SETS['fng']
+    full = model.replay(model.build_rows(pr, fng, {}), names, pr)
+    k = 330
+    cut = model.replay(model.build_rows(pr[:k], fng, {}), names, pr[:k])
+    # 미래 데이터를 잘라내도 같은 날의 복기 전망이 똑같아야 함(= 미래 정보 미사용)
+    m = {e['date']: e for e in full}
+    for e in cut: assert m[e['date']]['p_up'] == e['p_up'] and m[e['date']]['lo'] == e['lo'] and m[e['date']]['hi'] == e['hi']
+    assert full[-1]['actual'] is None and full[-8]['actual'] is not None
+    print('ok replay_no_leakage')
+
 if __name__ == '__main__':
     for n, f in list(globals().items()):
         if n.startswith('test_'): f()
