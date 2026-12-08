@@ -21,6 +21,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 6px;b
 .tw{overflow-x:auto}ul.n{list-style:none;margin:0;padding:0}ul.n li{padding:8px 0;border-bottom:1px solid var(--line)}ul.n a{color:var(--tx);text-decoration:none}ul.n a:hover{text-decoration:underline}
 .meta{font-size:12px;color:var(--mut)}.tag{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--line);margin-right:4px}
 svg{width:100%;height:auto;display:block}.foot{font-size:12px;color:var(--mut)}.foot a{color:var(--mut)}
+.rng{display:flex;gap:4px;margin:6px 0 8px;flex-wrap:wrap}.rng button{flex:1;min-width:48px;padding:6px 4px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--mut);font:inherit;font-size:13px;cursor:pointer}.rng button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}.sp{flex:1}
 </style>
 </head>
@@ -37,7 +38,7 @@ svg{width:100%;height:auto;display:block}.foot{font-size:12px;color:var(--mut)}.
 
 <div class="grid">
   <div class="card" id="pred"><h2>1주 전망 <span class="meta" id="asof"></span></h2><div id="predBody" class="mut">…</div></div>
-  <div class="card"><h2>최근 150일 시세</h2><div id="chart"></div><div class="meta" id="chartNote"></div></div>
+  <div class="card"><h2 id="chartTitle">시세</h2><div class="rng" id="rng" role="group" aria-label="기간"></div><div id="chart"></div><div class="meta" id="chartNote"></div></div>
 </div>
 
 <div class="card"><h2>이 모델, 믿어도 될까? (과거 검증)</h2>
@@ -85,7 +86,7 @@ const KRW_SRC=[
   ['업비트',async()=>(await jf('https://api.upbit.com/v1/ticker?markets=KRW-BTC'))[0].trade_price],
   ['빗썸',async()=>parseFloat((await jf('https://api.bithumb.com/public/ticker/BTC_KRW')).data.closing_price)],
   ['CoinGecko',async()=>(await jf('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=krw')).bitcoin.krw]];
-async function first(list){for(const [n,f] of list){try{const v=await f();if(isFinite(v)&&v>0)return [n,v]}catch(e){}}return null}
+async function first(list){try{return await Promise.any(list.map(async([n,f])=>{const v=await f();if(!(isFinite(v)&&v>0))throw 0;return [n,v]}))}catch(e){return null}}
 async function tick(){
   const [u,k]=await Promise.all([first(USD_SRC),first(KRW_SRC)]);
   if(u){lastUsd=u[1];$('usd').firstChild.nodeValue=usd(lastUsd);
@@ -97,20 +98,36 @@ async function tick(){
 tick();setInterval(tick,15000);
 
 /* ---------- 차트 ---------- */
-function chart(prices,pred){
+const RANGES=[['1M','1개월',30],['6M','6개월',182],['1Y','1년',365],['5Y','5년',1826],['10Y','10년',3652]];
+let ALL=[],PRED=null,RNG='6M';
+function setRange(k){RNG=k;document.querySelectorAll('#rng button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));draw()}
+function draw(){
+  const r=RANGES.find(x=>x[0]===RNG),days=r[2];if(ALL.length<3)return;
+  const lastD=new Date(ALL[ALL.length-1][0]+'T00:00:00Z').getTime();
+  let pts=ALL.filter(p=>new Date(p[0]+'T00:00:00Z').getTime()>=lastD-days*864e5);
+  const have=Math.round((lastD-new Date(pts[0][0]+'T00:00:00Z').getTime())/864e5);
+  const step=pts.length>600?Math.ceil(pts.length/600):1;     /* 5·10년은 점을 줄여 가볍게 */
+  const sm=step>1?pts.filter((p,i)=>i%step===0||i===pts.length-1):pts;
+  chart(sm,days<=365?PRED:null,days>=1826);
+  $('chartTitle').textContent=r[1]+' 시세';
+  $('chartNote').textContent=(have<days*0.9?'보유 데이터는 '+have+'일치예요(아직 더 쌓이는 중). ':'')+(days>=1826?'세로축은 로그 눈금이에요(가격이 크게 변해서). ':'')+(days<=365?'음영: 앞으로 7일의 80% 가격 범위(최근 변동성 기준 추정)':'')
+}
+function chart(prices,pred,log){
   const W=520,Hh=210,pl=8,pr=70,pt=10,pb=18;const xs=prices.map(p=>p[1]);
   let lo=Math.min(...xs),hi=Math.max(...xs);
   if(pred){lo=Math.min(lo,pred.price_range.lo);hi=Math.max(hi,pred.price_range.hi)}
-  const n=prices.length,X=i=>pl+(W-pl-pr)*i/(n-1+7),Y=v=>pt+(Hh-pt-pb)*(1-(v-lo)/(hi-lo||1));
+  const T=log?Math.log:(v=>v),tl=T(lo),th=T(hi);
+  const ext=pred?7:0,n=prices.length,X=i=>pl+(W-pl-pr)*i/(n-1+ext),Y=v=>pt+(Hh-pt-pb)*(1-(T(v)-tl)/(th-tl||1));
   const d=prices.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' ');
-  let s='<svg viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="최근 150일 시세 차트"><path d="'+d+'" fill="none" stroke="var(--acc)" stroke-width="2"/>';
+  let s='<svg viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="BTC 시세 차트"><path d="'+d+'" fill="none" stroke="var(--acc)" stroke-width="2"/>';
   const last=prices[n-1][1];
   if(pred){const x0=X(n-1),x1=X(n-1+7);
     s+='<polygon points="'+x0+','+Y(last)+' '+x1+','+Y(pred.price_range.hi)+' '+x1+','+Y(pred.price_range.lo)+'" fill="var(--acc)" opacity=".18"/>';
     s+='<line x1="'+x0+'" y1="'+Y(last)+'" x2="'+x1+'" y2="'+Y(last*(1+pred.range.mid))+'" stroke="var(--acc)" stroke-dasharray="4 3"/>';
     s+='<text x="'+(x1+4)+'" y="'+(Y(pred.price_range.hi)+4)+'" font-size="11" fill="var(--up)">'+usd(pred.price_range.hi)+'</text><text x="'+(x1+4)+'" y="'+(Y(pred.price_range.lo)+4)+'" font-size="11" fill="var(--dn)">'+usd(pred.price_range.lo)+'</text>'}
+  else{const xe=X(n-1);s+='<text x="'+(xe+4)+'" y="'+(Y(last)+4)+'" font-size="11" fill="var(--mut)">'+usd(last)+'</text><text x="'+(xe+4)+'" y="'+(pt+10)+'" font-size="11" fill="var(--up)">고 '+usd(hi)+'</text><text x="'+(xe+4)+'" y="'+(Hh-pb)+'" font-size="11" fill="var(--dn)">저 '+usd(lo)+'</text>'}
   s+='<text x="'+pl+'" y="'+(Hh-4)+'" font-size="11" fill="var(--mut)">'+prices[0][0]+'</text><text x="'+(X(n-1)-34)+'" y="'+(Hh-4)+'" font-size="11" fill="var(--mut)">'+prices[n-1][0]+'</text>';
-  $('chart').innerHTML=s+'</svg>';$('chartNote').textContent='음영: 앞으로 7일의 80% 가격 범위(최근 변동성 기준 추정)';
+  $('chart').innerHTML=s+'</svg>';
 }
 
 /* ---------- 예측 · 검증 ---------- */
@@ -160,11 +177,13 @@ function renderEvents(E,S){
 }
 
 (async()=>{
-  const [S,N,E,Hh]=await Promise.all([J('summary.json'),J('news.json'),J('events.json'),J('history.json')]);
+  const [S,N,E,Hh,LG]=await Promise.all([J('summary.json'),J('news.json'),J('events.json'),J('history.json'),J('long.json')]);
   if(!S||!S.prediction&&!S.close){$('empty').hidden=false;return}
   lastClose=S.close;$('gen').textContent=new Date(S.generated).toLocaleString('ko-KR');
   renderPred(S);renderBT(S);renderNews(N);renderEvents(E,S);
-  if(Hh&&Hh.prices.length>20)chart(Hh.prices,S.prediction);
+  PRED=S.prediction;ALL=(LG&&LG.prices&&LG.prices.length>20)?LG.prices:(Hh?Hh.prices:[]);
+  $('rng').innerHTML=RANGES.map(r=>'<button type="button" data-k="'+r[0]+'" aria-pressed="'+(r[0]===RNG)+'">'+r[1]+'</button>').join('');
+  $('rng').onclick=e=>{const b=e.target.closest('button');if(b)setRange(b.dataset.k)};draw();
 })();
 </script>
 </body></html>
