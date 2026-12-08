@@ -55,13 +55,19 @@ def analyze(pr, fng, tone, catvol, cattone, news, now=None):
     hist = {'prices': prices[-150:], 'p_up': [[q['date'], round(q['p'], 4)] for q in wf[-120:]]}
     return summary, nsum, ev, hist
 
+def long_series(pr):
+    """차트용: prices_long.csv + 분석용 prices(최근값 우선) 합쳐 [[날짜, 종가], ...]"""
+    d = {r['date']: float(r['close']) for r in collect.read_csv('prices_long.csv')}
+    for k, v in pr.items(): d[k] = v
+    return {'prices': [[k, round(v, 2)] for k, v in sorted(d.items())]}
+
 def main():
     offline = '--offline' in sys.argv
     if not offline:
-        collect.update_prices(); collect.update_fng(); collect.update_news(); collect.update_gdelt_series()
+        collect.update_prices(); collect.update_long(); collect.update_fng(); collect.update_news(); collect.update_gdelt_series()
     pr, fng, tone, catvol, cattone, news = load_archives()
     summary, nsum, ev, hist = analyze(pr, fng, tone, catvol, cattone, news)
-    dump('summary.json', summary); dump('news.json', nsum); dump('events.json', ev); dump('history.json', hist)
+    dump('long.json', long_series(pr)); dump('summary.json', summary); dump('news.json', nsum); dump('events.json', ev); dump('history.json', hist)
     print('완료:', summary['asof'], 'p_up=', summary['prediction'] and round(summary['prediction']['p_up'], 3))
 
 if __name__ == '__main__': main()

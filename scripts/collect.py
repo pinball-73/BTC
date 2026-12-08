@@ -124,6 +124,20 @@ def update_prices():
     write_csv('prices.csv', ['date', 'open', 'high', 'low', 'close', 'volume'], [[d] + v for d, v in sorted(old.items())])
     return old
 
+def update_long(years_days=3800):
+    """차트용 장기(최대 10년) 일별 종가. 처음엔 한꺼번에(요청 13번쯤) 받고, 이후엔 최근 30일만 이어붙여요.
+    모델은 이 파일을 쓰지 않아요(검증 결과가 바뀌지 않게)."""
+    old = {r['date']: float(r['close']) for r in read_csv('prices_long.csv')}
+    today = datetime.now(timezone.utc).date()
+    need_full = (not old) or min(old) > (today - timedelta(days=3600)).isoformat()
+    try:
+        got = fetch_prices_coinbase(years_days if need_full else 30)
+        for d, v in got.items(): old[d] = v[3]
+        log('prices_long', 'Coinbase', len(got), '(전체)' if need_full else '(최근)')
+    except Exception as e: log('prices_long 실패', e)
+    if old: write_csv('prices_long.csv', ['date', 'close'], sorted(old.items()))
+    return old
+
 # ---------------------------------------------------------------- Fear & Greed
 def update_fng():
     old = {r['date']: float(r['value']) for r in read_csv('fng.csv')}
