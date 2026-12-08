@@ -25,6 +25,19 @@ svg{width:100%;height:auto;display:block}.foot{font-size:12px;color:var(--mut)}.
 .rpnav{display:flex;gap:6px;margin-bottom:8px}.rpnav select{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--tx);font:inherit}.rpnav button{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--tx);cursor:pointer}
 .ok{color:var(--up);font-weight:700}.ng{color:var(--dn);font-weight:700}#rpTab tr{cursor:pointer}#rpTab tr.sel{background:var(--line)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}.sp{flex:1}
+.cur{margin:0;flex:0 0 auto}.cur button{flex:0 0 auto;padding:5px 12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:0 0 10px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:8px 10px}.tile b{display:block;font-size:20px;font-variant-numeric:tabular-nums;line-height:1.2}.tile span{font-size:11px;color:var(--mut)}
+.vd{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 8px}@media(max-width:620px){.vd{grid-template-columns:1fr}}
+.vcol{border:1px solid var(--line);border-radius:12px;padding:12px}
+.pb{display:flex;height:16px;border-radius:8px;overflow:hidden;margin:8px 0 4px;background:var(--line)}.pb i{display:block;height:100%}.pb i.u{background:var(--up)}.pb i.d{background:var(--dn)}
+.pl{display:flex;justify-content:space-between;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.big{font-size:24px;font-weight:800;line-height:1.25;font-variant-numeric:tabular-nums}
+.chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;margin-left:6px;vertical-align:middle}.chip.ok{background:var(--up);color:var(--bg)}.chip.ng{background:var(--dn);color:var(--bg)}
+.prow{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}.prow .pv{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}.prow .arr{color:var(--mut)}
+.mb{display:inline-block;width:46px;height:8px;border-radius:4px;background:var(--dn);overflow:hidden;vertical-align:middle;margin-right:6px}.mb i{display:block;height:100%;background:var(--up)}
+.tall{max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:10px}.tall table{min-width:520px}.tall th{position:sticky;top:0;background:var(--card);z-index:1}
+#rpTab td{white-space:nowrap}#rpTab tr.sel td{font-weight:700}
 </style>
 </head>
 <body><div class="wrap">
@@ -43,12 +56,16 @@ svg{width:100%;height:auto;display:block}.foot{font-size:12px;color:var(--mut)}.
   <div class="card"><h2 id="chartTitle">시세</h2><div class="rng" id="rng" role="group" aria-label="기간"></div><div id="chart"></div><div class="meta" id="chartNote"></div></div>
 </div>
 
-<div class="card" id="rpCard" hidden><h2>주간 복기 <span class="meta">그때 전망 vs 실제 가격</span></h2>
-  <p class="meta" style="margin:0 0 8px">기준일을 고르면, <b>그날까지의 데이터만</b>으로 같은 모델이 냈을 1주 전망을 다시 만들어 7일 뒤 실제 가격과 비교해요.</p>
+<div class="card" id="rpCard" hidden>
+  <div class="row"><h2 style="margin:0">주간 복기 <span class="meta">그때 전망 vs 실제 가격</span></h2><div class="sp"></div>
+  <div class="rng cur" id="rpCur" role="group" aria-label="표시 통화"><button type="button" data-c="KRW" aria-pressed="true">원화</button><button type="button" data-c="USD" aria-pressed="false">달러</button></div></div>
+  <p class="meta" style="margin:6px 0 8px">기준일을 고르면, <b>그날까지의 데이터만</b>으로 같은 모델이 냈을 1주 전망(상승·하락 확률)을 다시 만들어 7일 뒤 실제로 올랐는지 떨어졌는지 비교해요. 키보드 ←/→ 로도 한 주씩 넘길 수 있어요.</p>
+  <div class="tiles" id="rpTiles"></div>
   <div class="rpnav"><button type="button" id="rpPrev" aria-label="이전 주">◀</button><select id="rpSel" aria-label="복기 기준일"></select><button type="button" id="rpNext" aria-label="다음 주">▶</button></div>
   <div id="rpBody"></div><div id="rpChart"></div>
   <div id="rpStats" class="meta" style="margin-top:8px"></div>
-  <div class="tw"><table id="rpTab"></table></div>
+  <div class="tall" style="margin-top:8px"><table id="rpTab"></table></div>
+  <div class="meta" id="rpFx" style="margin-top:6px"></div>
 </div>
 <div class="card"><h2>이 모델, 믿어도 될까? (과거 검증)</h2>
   <div id="bt" class="mut">…</div></div>
@@ -82,7 +99,7 @@ const FEAT_KO={r7:'최근 7일 수익률',r30:'30일 수익률',r90:'90일 수�
 async function J(n){try{const r=await fetch('data/'+n+'?t='+Date.now());if(!r.ok)throw 0;return await r.json()}catch(e){return null}}
 
 /* ---------- 실시간 시세 (브라우저에서 직접) ---------- */
-let lastUsd=null,lastClose=null;
+let lastUsd=null,lastClose=null,lastKrw=null,FXH=null,FXNOW=null;
 async function jf(url,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||6000);
   try{const r=await fetch(url,{signal:c.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
 const USD_SRC=[
@@ -102,6 +119,8 @@ async function tick(){
     if(lastClose){const c=lastUsd/lastClose-1;$('chg').innerHTML='어제 종가('+usd(lastClose)+') 대비 <span class="'+cls(c)+'">'+pct(c,2)+'</span>'}}
   else if(lastClose){$('usd').firstChild.nodeValue=usd(lastClose);$('chg').textContent='마지막 일봉 종가(실시간 아님)'}
   if(k)$('krw').firstChild.nodeValue=Math.round(k[1]).toLocaleString('ko-KR')+'원';
+  if(k)lastKrw=k[1];
+  if(!FXH&&lastKrw&&lastUsd){const f=lastKrw/lastUsd;if(!FXNOW||Math.abs(f/FXNOW-1)>.002){FXNOW=f;if(typeof RP!=='undefined'&&RP.length)rpRefresh()}}
   $('liveSrc').textContent=(u||k)?('실시간 · '+(u?u[0]:'USD 실패')+(k?' · '+k[0]:' · 원화 실패')+' · '+new Date().toLocaleTimeString('ko-KR')):'실시간 시세를 못 불러왔어요. 이 브라우저/네트워크에서 거래소 API가 막혔을 수 있어요(광고차단 확장프로그램, VPN, 회사망 등). 위 값은 마지막 일봉 종가예요.';
 }
 tick();setInterval(tick,15000);
@@ -187,59 +206,131 @@ function renderEvents(E,S){
 
 
 /* ---------- 주간 복기 ---------- */
-let RP=[],RPI=0;
+let RP=[],RPI=0,CUR='KRW';
+try{CUR=localStorage.getItem('rpCur')==='USD'?'USD':'KRW'}catch(e){}
 const md=d=>d.slice(5);
+/* 환율: 날짜별 USD→KRW. 일별 환율을 못 받으면 현재 환율(업비트÷달러 시세) 하나로 대체 */
+function fxAt(d){
+  if(CUR!=='KRW')return 1;
+  if(FXH&&FXH.length){const n=FXH.length;if(d<=FXH[0][0])return FXH[0][1];if(d>=FXH[n-1][0])return FXH[n-1][1];
+    let lo=0,hi=n-1;while(lo<hi){const m=(lo+hi+1)>>1;if(FXH[m][0]<=d)lo=m;else hi=m-1}return FXH[lo][1]}
+  return FXNOW;
+}
+const isKrw=d=>CUR==='KRW'&&fxAt(d)!=null;
+const conv=(v,d)=>v==null?null:(isKrw(d)?v*fxAt(d):v);
+const manStr=w=>Math.round(w/1e4).toLocaleString('ko-KR')+'만';
+function money(v,d){if(v==null)return '–';if(!isKrw(d))return usd(v);
+  const w=v*fxAt(d);let eok=Math.floor(w/1e8),man=Math.round((w-eok*1e8)/1e4);if(man>=1e4){eok++;man-=1e4}
+  return (eok?eok+'억 ':'')+man.toLocaleString('ko-KR')+'만원'}
+const moneyS=(v,d)=>v==null?'–':(isKrw(d)?manStr(v*fxAt(d)):usd(v));
+async function loadFx(first){
+  const hosts=[['https://api.frankfurter.dev/v1/','base=USD&symbols=KRW'],['https://api.frankfurter.app/','from=USD&to=KRW']];
+  for(const [h,q] of hosts){
+    try{const j=await jf(h+first+'..?'+q,10000);
+      const a=Object.entries(j.rates||{}).map(([d,o])=>[d,o.KRW]).filter(x=>x[1]>0).sort((p,q)=>p[0]<q[0]?-1:1);
+      if(a.length>20){FXH=a;rpRefresh();return}}catch(e){}
+  }
+  rpRefresh();
+}
+function rpFxNote(){
+  let s='';
+  if(CUR==='KRW'){
+    if(FXH)s='원화 = 달러 가격 × 그날의 환율(유럽중앙은행 일별 기준환율, frankfurter). 업비트 실제 가격(김치 프리미엄 포함)과는 다를 수 있어요. ';
+    else if(FXNOW)s='과거 환율을 못 불러와 현재 환율(약 '+Math.round(FXNOW).toLocaleString('ko-KR')+'원/$)을 모든 날짜에 똑같이 적용했어요. 원화 절대 가격은 부정확해요. ';
+    else s='환율을 못 불러와서 달러로 표시 중이에요. ';
+  }
+  $('rpFx').textContent=s+'방향·등락률은 달러 가격 기준(모델이 맞히는 대상)이에요.';
+}
+function rpRefresh(){if(!RP.length)return;rpFxNote();rpTable();rpShow(RPI)}
+function rpTiles(){
+  const done=RP.filter(e=>e.actual!=null),n=done.length;if(!n){$('rpTiles').innerHTML='';return}
+  const h=done.filter(e=>e.hit).length,rg=done.filter(e=>e.in_range).length;
+  const wk=done.filter((e,i)=>i%7===0),wn=wk.length,wh=wk.filter(e=>e.hit).length;
+  const upr=done.filter(e=>e.up).length/n,base=Math.max(upr,1-upr);
+  const pu=done.filter(e=>e.p_up>.5),pd=done.filter(e=>e.p_up<=.5);
+  const r=a=>a.length?Math.round(a.filter(e=>e.hit).length/a.length*100)+'%':'–';
+  const T=[['방향 적중(전체 일)',(h/n*100).toFixed(0)+'%',n+'일 · 서로 겹침'],
+    ['겹치지 않는 주간',wn?(wh/wn*100).toFixed(0)+'%':'–',wh+'/'+wn+'주 (이게 더 정직한 수치)'],
+    ['상승 예측 → 실제 상승',r(pu),pu.length+'일 중'],['하락 예측 → 실제 하락',r(pd),pd.length+'일 중'],
+    ['80% 범위 적중',(rg/n*100).toFixed(0)+'%','목표 80%'],['실제로 오른 날',(upr*100).toFixed(0)+'%','기준: 한쪽만 찍으면 '+(base*100).toFixed(0)+'%']];
+  $('rpTiles').innerHTML=T.map(t=>'<div class="tile"><span>'+t[0]+'</span><b>'+t[1]+'</b><span>'+t[2]+'</span></div>').join('');
+  const w=wn?wh/wn:0;
+  $('rpStats').innerHTML='복기 구간 '+done[n-1].date+' ~ '+done[0].date+' · 겹치지 않는 주간 적중 '+(w*100).toFixed(0)+'%는 "항상 같은 방향만 찍기" 기준 '+(base*100).toFixed(0)+'%보다 '+(w>base+0.02?'높지만':(w<base-0.02?'낮고':'비슷하고'))+', 표본이 '+wn+'주뿐이라 우연과 구분하기 어려워요.';
+}
 function rpInit(R){
   RP=(R||[]).slice().reverse();                       /* 최신이 앞 */
   if(RP.length<8)return;
   $('rpCard').hidden=false;
   RPI=Math.max(0,RP.findIndex(e=>e.actual!=null));    /* 기본: 7일이 지난 가장 최근 날 */
-  $('rpSel').innerHTML=RP.map((e,i)=>'<option value="'+i+'">'+e.date+' 기준'+(e.actual==null?' (진행 중)':e.hit?' ✓':' ✗')+'</option>').join('');
+  $('rpSel').innerHTML=RP.map((e,i)=>'<option value="'+i+'">'+e.date+' · 상승 '+Math.round(e.p_up*100)+'%'+(e.actual==null?' (진행 중)':e.hit?' ✓':' ✗')+'</option>').join('');
   $('rpSel').onchange=()=>rpShow(+$('rpSel').value);
   $('rpPrev').onclick=()=>rpShow(Math.min(RP.length-1,RPI+7));   /* 한 주 전 */
   $('rpNext').onclick=()=>rpShow(Math.max(0,RPI-7));
-  const done=RP.filter(e=>e.actual!=null),n=done.length,h=done.filter(e=>e.hit).length,rg=done.filter(e=>e.in_range).length;
-  const wk=done.filter((e,i)=>i%7===0),wn=wk.length,wh=wk.filter(e=>e.hit).length;
-  const upr=done.filter(e=>e.up).length/n,base=Math.max(upr,1-upr);
-  $('rpStats').innerHTML='복기 구간 '+done[n-1].date+' ~ '+done[0].date+' · 방향 적중 <b>'+(h/n*100).toFixed(0)+'%</b>('+n+'일, 서로 겹침) · 겹치지 않는 주간 <b>'+wh+'/'+wn+'</b> · 80% 범위 안에 들어온 비율 <b>'+(rg/n*100).toFixed(0)+'%</b> · 같은 방향만 찍었을 때 기준 '+(base*100).toFixed(0)+'%';
-  let t='<tr><th>기준일</th><th>상승확률</th><th>예측 범위</th><th>실제(7일 뒤)</th><th>방향</th></tr>';
-  for(let i=0;i<RP.length;i+=7){const e=RP[i];
-    t+='<tr data-i="'+i+'"><td>'+md(e.date)+'</td><td>'+(e.p_up*100).toFixed(0)+'%</td><td>'+usd(e.lo)+'~'+usd(e.hi)+'</td><td>'+(e.actual==null?'–':usd(e.actual)+(e.in_range?'':' (밖)'))+'</td><td>'+(e.actual==null?'…':e.hit?'<span class="ok">맞음</span>':'<span class="ng">틀림</span>')+'</td></tr>'}
-  $('rpTab').innerHTML=t;
+  document.addEventListener('keydown',ev=>{if(!RP.length||/^(SELECT|INPUT|TEXTAREA)$/.test(ev.target.tagName))return;
+    if(ev.key==='ArrowLeft'){ev.preventDefault();$('rpPrev').click()}else if(ev.key==='ArrowRight'){ev.preventDefault();$('rpNext').click()}});
+  const setCur=()=>document.querySelectorAll('#rpCur button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===CUR));
+  $('rpCur').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;CUR=b.dataset.c;try{localStorage.setItem('rpCur',CUR)}catch(e){}setCur();rpRefresh()};
+  setCur();rpTiles();
   $('rpTab').onclick=ev=>{const tr=ev.target.closest('tr[data-i]');if(tr)rpShow(+tr.dataset.i)};
-  rpShow(RPI);
+  rpRefresh();
+  const f=new Date(RP[RP.length-1].date+'T00:00:00Z').getTime()-10*864e5;loadFx(new Date(f).toISOString().slice(0,10));
+}
+function rpTable(){
+  let t='<tr><th>기준일</th><th>상승 · 하락 확률</th><th>가격 (그때 → 7일 뒤)'+(CUR==='KRW'&&(FXH||FXNOW)?' · 만원':'')+'</th><th>실제 등락</th><th>결과</th></tr>';
+  for(let i=0;i<RP.length;i+=7){const e=RP[i],pu=e.p_up*100,done=e.actual!=null,r=done?e.actual/e.close-1:0;
+    t+='<tr data-i="'+i+'"><td>'+md(e.date)+'</td>'+
+      '<td><span class="mb"><i style="width:'+pu.toFixed(0)+'%"></i></span><span class="mono"><span class="up">'+pu.toFixed(0)+'</span> · <span class="dn">'+(100-pu).toFixed(0)+'</span></span></td>'+
+      '<td class="mono">'+moneyS(e.close,e.date)+' → '+(done?moneyS(e.actual,e.actual_date):'–')+'</td>'+
+      '<td class="'+(done?cls(r):'mut')+'">'+(done?(e.up?'▲ ':'▼ ')+pct(r):'대기')+'</td>'+
+      '<td>'+(!done?'…':e.hit?'<span class="ok">✓ 맞음</span>':'<span class="ng">✗ 틀림</span>')+'</td></tr>'}
+  $('rpTab').innerHTML=t;
 }
 function rpShow(i){
   RPI=i;const e=RP[i];$('rpSel').value=i;
   document.querySelectorAll('#rpTab tr').forEach(tr=>tr.classList.toggle('sel',+tr.dataset.i===i));
-  let h='<div class="row"><div><div class="meta">'+e.date+' 종가</div><div class="px mono" style="font-size:22px">'+usd(e.close)+'</div></div>'+
-   '<div><div class="meta">그때 전망</div><div><b>'+(e.p_up*100).toFixed(0)+'%</b> 상승 쪽 · 80% 범위 '+usd(e.lo)+' ~ '+usd(e.hi)+' (중앙 '+usd(e.mid)+')</div></div></div>';
-  if(e.actual!=null){const r=e.actual/e.close-1,mr=e.mid/e.close-1;
-    h+='<p style="margin:8px 0 0">'+e.actual_date+' 실제 <b>'+usd(e.actual)+'</b> (<span class="'+cls(r)+'">'+pct(r)+'</span>) → 방향 '+(e.hit?'<span class="ok">맞음</span>':'<span class="ng">틀림</span>')+' · 범위 '+(e.in_range?'<span class="ok">안</span>':'<span class="ng">밖</span>')+' · 중앙값 대비 오차 '+pct(e.actual/e.mid-1)+'</p>'}
-  else h+='<p class="meta" style="margin:8px 0 0">아직 7일이 안 지났어요. 지금 가격과 비교는 이 날짜 이후에 가능해요.</p>';
+  const sel=document.querySelector('#rpTab tr.sel'),box=$('rpTab').parentElement;
+  if(sel)box.scrollTop+=sel.getBoundingClientRect().top-box.getBoundingClientRect().top-box.clientHeight/2;
+  const pu=e.p_up,pd=1-pu,predUp=pu>.5;
+  let h='<div class="vd"><div class="vcol"><div class="meta">그때('+e.date+' 기준) 전망</div>'+
+    '<div class="pb"><i class="u" style="width:'+(pu*100).toFixed(1)+'%"></i><i class="d" style="width:'+(pd*100).toFixed(1)+'%"></i></div>'+
+    '<div class="pl"><span class="up">▲ 상승 '+(pu*100).toFixed(0)+'%</span><span class="dn">하락 '+(pd*100).toFixed(0)+'% ▼</span></div>'+
+    '<div class="meta" style="margin-top:4px">모델은 <b class="'+(predUp?'up':'dn')+'">'+(predUp?'상승':'하락')+'</b> 쪽으로 봤어요 · 그날 종가 <b>'+money(e.close,e.date)+'</b></div></div>';
+  if(e.actual!=null){const r=e.actual/e.close-1;
+    h+='<div class="vcol"><div class="meta">7일 뒤('+e.actual_date+') 실제</div>'+
+      '<div class="big '+cls(r)+'">'+(e.up?'▲ 올랐어요':'▼ 떨어졌어요')+' '+pct(r)+'</div>'+
+      '<div style="margin-top:4px">예측 <span class="chip '+(e.hit?'ok':'ng')+'">'+(e.hit?'맞음':'틀림')+'</span> <span class="chip '+(e.in_range?'ok':'ng')+'">80% 범위 '+(e.in_range?'안':'밖')+'</span></div>'+
+      '<div class="prow"><div><div class="meta">그때</div><div class="pv">'+money(e.close,e.date)+'</div></div><div class="arr">→</div><div><div class="meta">7일 뒤</div><div class="pv '+cls(r)+'">'+money(e.actual,e.actual_date)+'</div></div></div></div></div>'+
+      '<div class="meta">그때 낸 80% 범위 '+money(e.lo,e.date)+' ~ '+money(e.hi,e.date)+' (중앙 '+money(e.mid,e.date)+') · 중앙값 대비 오차 '+pct(e.actual/e.mid-1)+'</div>';
+  }else{
+    const due=new Date(new Date(e.date+'T00:00:00Z').getTime()+7*864e5).toISOString().slice(0,10);
+    h+='<div class="vcol"><div class="meta">7일 뒤 실제</div><div class="big mut">대기 중</div><div class="meta" style="margin-top:4px">'+due+' 종가가 나오면 비교할 수 있어요.</div></div></div>'+
+      '<div class="meta">그때 낸 80% 범위 '+money(e.lo,e.date)+' ~ '+money(e.hi,e.date)+' (중앙 '+money(e.mid,e.date)+')</div>';
+  }
   $('rpBody').innerHTML=h;rpChart(e);
 }
 function rpChart(e){
   if(ALL.length<10)return;
-  const t0=new Date(e.date+'T00:00:00Z').getTime(),D=864e5;
-  const pts=ALL.filter(p=>{const t=new Date(p[0]+'T00:00:00Z').getTime();return t>=t0-35*D&&t<=t0+10*D});
+  const t0=new Date(e.date+'T00:00:00Z').getTime(),D=864e5,tt=p=>new Date(p[0]+'T00:00:00Z').getTime();
+  const pts=ALL.filter(p=>tt(p)>=t0-35*D&&tt(p)<=t0+10*D).map(p=>[p[0],conv(p[1],p[0])]);
   if(pts.length<5)return;
-  const W=520,Hh=190,pl=8,pr=8,pt=10,pb=18,x0=t0-35*D,x1=t0+10*D;
+  const k=e.date,E={close:conv(e.close,k),lo:conv(e.lo,k),mid:conv(e.mid,k),hi:conv(e.hi,k)},A=e.actual!=null?conv(e.actual,e.actual_date):null;
+  const W=520,Hh=200,pl=8,pr=64,pt=12,pb=18,x0=t0-35*D,x1=t0+10*D;
   const X=t=>pl+(W-pl-pr)*(t-x0)/(x1-x0);
-  let lo=Math.min(...pts.map(p=>p[1]),e.lo),hi=Math.max(...pts.map(p=>p[1]),e.hi);
+  const lo=Math.min(...pts.map(p=>p[1]),E.lo),hi=Math.max(...pts.map(p=>p[1]),E.hi);
   const Y=v=>pt+(Hh-pt-pb)*(1-(v-lo)/(hi-lo||1));
-  const T=p=>X(new Date(p[0]+'T00:00:00Z').getTime());
-  const before=pts.filter(p=>new Date(p[0]+'T00:00:00Z').getTime()<=t0),after=pts.filter(p=>new Date(p[0]+'T00:00:00Z').getTime()>=t0);
+  const T=p=>X(tt(p)),lab=v=>isKrw(k)?manStr(v):usd(v);
+  const before=pts.filter(p=>tt(p)<=t0),after=pts.filter(p=>tt(p)>=t0);
   const path=a=>a.map((p,i)=>(i?'L':'M')+T(p).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' ');
   const xc=X(t0),xe=X(t0+7*D);
   let s='<svg viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="복기 차트">';
-  s+='<polygon points="'+xc+','+Y(e.close)+' '+xe+','+Y(e.hi)+' '+xe+','+Y(e.lo)+'" fill="var(--acc)" opacity=".2"/>';
-  s+='<line x1="'+xc+'" y1="'+Y(e.close)+'" x2="'+xe+'" y2="'+Y(e.mid)+'" stroke="var(--acc)" stroke-dasharray="4 3"/>';
+  s+='<polygon points="'+xc+','+Y(E.close)+' '+xe+','+Y(E.hi)+' '+xe+','+Y(E.lo)+'" fill="var(--acc)" opacity=".2"/>';
+  s+='<line x1="'+xc+'" y1="'+Y(E.close)+'" x2="'+xe+'" y2="'+Y(E.mid)+'" stroke="var(--acc)" stroke-dasharray="4 3"/>';
   s+='<line x1="'+xc+'" y1="'+pt+'" x2="'+xc+'" y2="'+(Hh-pb)+'" stroke="var(--mut)" stroke-dasharray="2 3"/>';
   s+='<path d="'+path(before)+'" fill="none" stroke="var(--mut)" stroke-width="2"/>';
-  if(after.length>1)s+='<path d="'+path(after)+'" fill="none" stroke="'+(e.actual==null?'var(--mut)':e.in_range?'var(--up)':'var(--dn)')+'" stroke-width="2.4"/>';
-  if(e.actual!=null){const ax=X(new Date(e.actual_date+'T00:00:00Z').getTime());s+='<circle cx="'+ax+'" cy="'+Y(e.actual)+'" r="4.5" fill="var(--tx)"/>'}
-  s+='<text x="'+(xc+4)+'" y="'+(Hh-4)+'" font-size="11" fill="var(--mut)">'+e.date+'</text><text x="'+(xe-30)+'" y="'+(pt+10)+'" font-size="11" fill="var(--mut)">+7일</text>';
+  if(after.length>1)s+='<path d="'+path(after)+'" fill="none" stroke="'+(A==null?'var(--mut)':e.in_range?'var(--up)':'var(--dn)')+'" stroke-width="2.4"/>';
+  if(A!=null){const ax=X(new Date(e.actual_date+'T00:00:00Z').getTime());s+='<circle cx="'+ax+'" cy="'+Y(A)+'" r="4.5" fill="var(--tx)"/><text x="'+(ax-7)+'" y="'+(Y(A)-8)+'" text-anchor="end" font-size="11" font-weight="700" fill="var(--tx)">'+lab(A)+'</text>'}
+  s+='<text x="'+(xe+4)+'" y="'+(Y(E.hi)+4)+'" font-size="10" fill="var(--mut)">'+lab(E.hi)+'</text><text x="'+(xe+4)+'" y="'+(Y(E.lo)+4)+'" font-size="10" fill="var(--mut)">'+lab(E.lo)+'</text>';
+  s+='<text x="'+(xc+4)+'" y="'+(Hh-4)+'" font-size="11" fill="var(--mut)">'+e.date+'</text><text x="'+(xe-30)+'" y="'+(Hh-4)+'" font-size="11" fill="var(--mut)">+7일</text>';
   $('rpChart').innerHTML=s+'</svg><div class="meta">회색선=그때까지의 가격, 음영=그때 낸 80% 범위, 굵은 선=그 뒤 실제 가격(초록: 범위 안, 빨강: 범위 밖), 검은 점=7일 뒤 종가</div>';
 }
 
