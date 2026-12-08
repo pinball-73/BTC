@@ -52,7 +52,8 @@ def analyze(pr, fng, tone, catvol, cattone, news, now=None):
         'data': {'prices': len(prices), 'fng': len(fng), 'tone_days': len(tone), 'news_items': len(news),
                  'news_since': news[0]['ts'][:10] if news else None, 'cat_days': sum(len(v) for v in catvol.values())},
     }
-    hist = {'prices': prices[-150:], 'p_up': [[q['date'], round(q['p'], 4)] for q in wf[-120:]]}
+    rp = model.replay(rows, model.FEATURE_SETS[main], prices, LAM)
+    hist = {'replay': rp, 'replay_set': main, 'prices': prices[-150:], 'p_up': [[q['date'], round(q['p'], 4)] for q in wf[-120:]]}
     return summary, nsum, ev, hist
 
 def long_series(pr):

@@ -107,6 +107,30 @@ def walk_forward(rows, names, lam=30.0, min_train=150, step=7):
                       'mom': 0.55 if R[t]['f']['r7'] > 0 else 0.45})
     return preds
 
+def replay(rows, names, prices, lam=30.0, min_train=150):
+    """복기: 날짜 t마다 "그날까지의 데이터만"으로 predict_now와 똑같은 방식(같은 모델·같은 범위 계산)으로 예측을 다시 만들고,
+    7일 뒤 실제 종가와 비교. prices=[(date,close)] 오름차순(rows와 같은 것). 7일이 아직 안 지난 날은 actual=None."""
+    R = [r for r in rows if all(r['f'][n] is not None for n in names)]
+    out, cache, last_fit = [], None, None
+    for r in R:
+        tr = [q for q in R if q['y'] is not None and q['i'] + H <= r['i']]
+        if len(tr) < min_train: continue
+        m = fit_logit([[q['f'][n] for n in names] for q in tr], [q['y'] for q in tr], lam)
+        p = predict_p(m, [r['f'][n] for n in names])
+        zs = sorted(q['fwd'] / (q['f']['vol30'] * math.sqrt(H)) for q in tr if q['f']['vol30'] > 0)
+        qf = lambda a: zs[min(len(zs) - 1, max(0, int(a * (len(zs) - 1))))]
+        sv = r['f']['vol30'] * math.sqrt(H)
+        c0 = prices[r['i']][1]
+        lo, mid, hi = (c0 * math.exp(qf(a) * sv) for a in (.10, .50, .90))
+        e = {'date': r['date'], 'close': round(c0, 2), 'p_up': round(p, 4),
+             'lo': round(lo, 2), 'mid': round(mid, 2), 'hi': round(hi, 2), 'actual': None}
+        if r['i'] + H < len(prices):
+            a = prices[r['i'] + H][1]
+            e.update(actual=round(a, 2), actual_date=prices[r['i'] + H][0],
+                     up=a > c0, hit=((p > .5) == (a > c0)), in_range=bool(lo <= a <= hi))
+        out.append(e)
+    return out
+
 def _brier(ps, ys): return sum((p - y) ** 2 for p, y in zip(ps, ys)) / len(ys)
 
 def _norm_sf(z): return 0.5 * math.erfc(z / math.sqrt(2))
