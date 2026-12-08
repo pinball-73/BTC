@@ -73,15 +73,26 @@ async function J(n){try{const r=await fetch('data/'+n+'?t='+Date.now());if(!r.ok
 
 /* ---------- 실시간 시세 (브라우저에서 직접) ---------- */
 let lastUsd=null,lastClose=null;
+async function jf(url,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||6000);
+  try{const r=await fetch(url,{signal:c.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
+const USD_SRC=[
+  ['Coinbase',async()=>parseFloat((await jf('https://api.exchange.coinbase.com/products/BTC-USD/ticker')).price)],
+  ['Coinbase',async()=>parseFloat((await jf('https://api.coinbase.com/v2/prices/BTC-USD/spot')).data.amount)],
+  ['Kraken',async()=>parseFloat(Object.values((await jf('https://api.kraken.com/0/public/Ticker?pair=XBTUSD')).result)[0].c[0])],
+  ['Bitstamp',async()=>parseFloat((await jf('https://www.bitstamp.net/api/v2/ticker/btcusd/')).last)],
+  ['CoinGecko',async()=>(await jf('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd')).bitcoin.usd]];
+const KRW_SRC=[
+  ['업비트',async()=>(await jf('https://api.upbit.com/v1/ticker?markets=KRW-BTC'))[0].trade_price],
+  ['빗썸',async()=>parseFloat((await jf('https://api.bithumb.com/public/ticker/BTC_KRW')).data.closing_price)],
+  ['CoinGecko',async()=>(await jf('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=krw')).bitcoin.krw]];
+async function first(list){for(const [n,f] of list){try{const v=await f();if(isFinite(v)&&v>0)return [n,v]}catch(e){}}return null}
 async function tick(){
-  let src='';
-  try{const r=await fetch('https://api.exchange.coinbase.com/products/BTC-USD/ticker');const j=await r.json();lastUsd=parseFloat(j.price);src='Coinbase'}
-  catch(e){try{const r=await fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot');const j=await r.json();lastUsd=parseFloat(j.data.amount);src='Coinbase'}catch(e2){}}
-  if(lastUsd){$('usd').firstChild.nodeValue=usd(lastUsd);
+  const [u,k]=await Promise.all([first(USD_SRC),first(KRW_SRC)]);
+  if(u){lastUsd=u[1];$('usd').firstChild.nodeValue=usd(lastUsd);
     if(lastClose){const c=lastUsd/lastClose-1;$('chg').innerHTML='어제 종가('+usd(lastClose)+') 대비 <span class="'+cls(c)+'">'+pct(c,2)+'</span>'}}
-  let k='';
-  try{const r=await fetch('https://api.upbit.com/v1/ticker?markets=KRW-BTC');const j=await r.json();k=j[0].trade_price;$('krw').firstChild.nodeValue=Math.round(k).toLocaleString('ko-KR')+'원'}catch(e){$('krw').firstChild.nodeValue='–'}
-  $('liveSrc').textContent=lastUsd?('실시간 · '+src+(k?' · 업비트':'')+' · '+new Date().toLocaleTimeString('ko-KR')):'실시간 시세를 못 불러왔어요(네트워크 또는 서버 제한). 아래는 마지막 분석 시점 기준이에요.';
+  else if(lastClose){$('usd').firstChild.nodeValue=usd(lastClose);$('chg').textContent='마지막 일봉 종가(실시간 아님)'}
+  if(k)$('krw').firstChild.nodeValue=Math.round(k[1]).toLocaleString('ko-KR')+'원';
+  $('liveSrc').textContent=(u||k)?('실시간 · '+(u?u[0]:'USD 실패')+(k?' · '+k[0]:' · 원화 실패')+' · '+new Date().toLocaleTimeString('ko-KR')):'실시간 시세를 못 불러왔어요. 이 브라우저/네트워크에서 거래소 API가 막혔을 수 있어요(광고차단 확장프로그램, VPN, 회사망 등). 위 값은 마지막 일봉 종가예요.';
 }
 tick();setInterval(tick,15000);
 
